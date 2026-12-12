@@ -147,8 +147,8 @@ button:focus-visible {
   outline-offset: 1px;
 }
 
-/* Bouton pilule : contour franc, sans remplissage au repos ; le survol et le
-   focus le teintent de sa propre couleur. */
+/* Bouton pilule : en contour, teinté de sa propre couleur au survol et au
+   focus ; seule l'action principale de l'écran est remplie à l'accent. */
 .btn {
   border: 2px solid var(--border);
   background: transparent;
@@ -166,7 +166,20 @@ button:focus-visible {
 }
 
 .btn.primary {
+  background: var(--primary);
   border-color: var(--primary);
+  color: var(--primary-contrast);
+}
+
+/* Mêlé à la couleur du texte : plus sombre le jour, plus clair la nuit. */
+.btn.primary:hover,
+.btn.primary:focus-visible {
+  background: color-mix(in srgb, var(--primary) 85%, var(--text));
+}
+
+/* Décollé du bouton, sinon l'anneau vert se confond avec le remplissage. */
+.btn.primary:focus-visible {
+  outline-offset: 2px;
 }
 
 .btn.danger {

@@ -2,6 +2,10 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Design
+
+L'apparence suit la famille douzeEnsemble, dont la référence est le `DESIGN.md` du dépôt `Website` : neutres communs, un seul accent (vert, `--accent` / `--primary` dans `src/style.css`), titres en Bricolage Grotesque auto-hébergée (`src/fonts/`), cartes à filet supérieur, boutons pilule, monogramme « dE » sur l'accueil (`public/monogramme.svg`). Une couleur se déclare une seule fois avec `light-dark()`.
+
 ## Commandes
 
 ```bash

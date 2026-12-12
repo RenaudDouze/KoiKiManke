@@ -221,7 +221,7 @@ button:focus-visible {
 
 .home {
   position: relative;
-  padding: 1.5rem 1rem 3rem;
+  padding: 1.5rem 1rem 5rem;
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
@@ -235,12 +235,14 @@ button:focus-visible {
   padding-right: 0.5rem;
 }
 
+/* Préférences en bas à droite, communes à la famille. */
 .home-toggles {
-  position: absolute;
-  top: 1rem;
+  position: fixed;
   right: 1rem;
+  bottom: calc(1rem + env(safe-area-inset-bottom));
+  z-index: 5;
   display: flex;
-  gap: 0.4rem;
+  gap: 0.5rem;
 }
 
 /* Bouton rond des préférences, commun à la famille : 44 px. */

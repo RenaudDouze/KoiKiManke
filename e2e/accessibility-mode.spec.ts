@@ -2,8 +2,8 @@ import { test, expect } from "@playwright/test";
 
 test("les réglages d'accessibilité s'appliquent indépendamment et persistent après un rechargement", async ({ page }) => {
   await page.goto("/");
-  await page.click("#a11y-toggle");
-  await expect(page.locator(".accessibility-modal")).toBeVisible();
+  await page.click("[data-preferences]");
+  await expect(page.locator(".preferences-modal")).toBeVisible();
   await expect(page.locator("html")).not.toHaveAttribute("data-large-text", /.*/);
   await expect(page.locator("html")).not.toHaveAttribute("data-high-contrast", /.*/);
   await expect(page.locator("html")).not.toHaveAttribute("data-reduce-motion", /.*/);
@@ -32,7 +32,7 @@ test("les réglages d'accessibilité s'appliquent indépendamment et persistent 
   expect(toastDuration).toMatch(/^0s(, 0s)*$/);
 
   await page.click(".modal-close");
-  await expect(page.locator(".accessibility-modal")).toHaveCount(0);
+  await expect(page.locator(".preferences-modal")).toHaveCount(0);
 
   // Persiste après rechargement (préférence locale, comme le thème).
   await page.reload();
@@ -53,8 +53,7 @@ test("les réglages d'accessibilité s'appliquent indépendamment et persistent 
   // Même réglage accessible et modifiable depuis une liste, pas seulement
   // depuis l'accueil : décocher un seul réglage retire uniquement son
   // attribut, sans toucher aux deux autres.
-  await page.click("#btn-menu");
-  await page.click('[data-action="accessibility"]');
+  await page.click("[data-preferences]");
   await expect(page.locator('input[data-key="largeText"]')).toBeChecked();
   await page.locator('input[data-key="largeText"]').uncheck();
   await expect(page.locator("html")).not.toHaveAttribute("data-large-text", /.*/);

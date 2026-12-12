@@ -80,8 +80,11 @@ vi.mock("../lib/http", () => ({
 const openShareModal = vi.fn();
 vi.mock("../components/shareModal", () => ({ openShareModal: (...a: unknown[]) => openShareModal(...a) }));
 
-const openAccessibilityModal = vi.fn();
-vi.mock("../components/accessibilityModal", () => ({ openAccessibilityModal: () => openAccessibilityModal() }));
+const openPreferencesModal = vi.fn();
+vi.mock("../components/preferencesModal", async (original) => ({
+  ...(await original<typeof import("../components/preferencesModal")>()),
+  openPreferencesModal: () => openPreferencesModal(),
+}));
 
 const exportListState = vi.fn();
 vi.mock("../lib/importExport", async (importOriginal) => {
@@ -479,23 +482,10 @@ describe("mountListView", () => {
       expect(exportListState).toHaveBeenCalledWith(expect.objectContaining({ code: "ABCDEF" }));
     });
 
-    it("« Thème » cycle la préférence et met à jour son libellé", async () => {
+    it("le bouton des réglages, dans l'en-tête, ouvre le panneau", async () => {
       await mount();
-      const btn = root.querySelector('[data-action="theme"]') as HTMLElement;
-      const before = btn.innerHTML;
-
-      btn.click();
-
-      expect(btn.innerHTML).not.toBe(before);
-    });
-
-    it("« Accessibilité » ouvre la modale dédiée", async () => {
-      await mount();
-      const btn = root.querySelector('[data-action="accessibility"]') as HTMLElement;
-
-      btn.click();
-
-      expect(openAccessibilityModal).toHaveBeenCalledTimes(1);
+      (root.querySelector(".list-header [data-preferences]") as HTMLButtonElement).click();
+      expect(openPreferencesModal).toHaveBeenCalledTimes(1);
     });
 
     it("« Tri des articles » cycle la préférence et ré-affiche", async () => {
@@ -1990,27 +1980,6 @@ describe("mountListView", () => {
           .filter((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim() !== "")
           .map((n) => n.textContent),
       );
-
-    it("le menu affiche l'icône et le libellé du thème, et les met à jour au clic", async () => {
-      const labels: string[] = [];
-      for (const theme of ["system", "light", "dark"]) {
-        localStorage.setItem("nldc:theme", theme);
-        cleanup?.();
-        await mount();
-        const btn = root.querySelector('[data-action="theme"]') as HTMLElement;
-        expect(btn.querySelector("svg")).not.toBeNull();
-        labels.push(btn.innerHTML.replace(/\s+/g, " "));
-      }
-      expect(new Set(labels).size).toBe(3);
-
-      localStorage.setItem("nldc:theme", "system");
-      cleanup?.();
-      await mount();
-      const btn = root.querySelector('[data-action="theme"]') as HTMLElement;
-      expect(btn.textContent).toContain("Thème : Auto");
-      btn.click();
-      expect(btn.textContent).toContain("Thème : Clair");
-    });
 
     it("le menu de tri et celui des notifications se mettent à jour au clic", async () => {
       await mount();

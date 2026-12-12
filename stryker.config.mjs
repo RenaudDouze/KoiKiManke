@@ -37,7 +37,7 @@ export const targets = {
   'src/lib/syncWorker.ts': ['src/lib/syncWorker.test.ts'],
   'src/lib/theme.ts': ['src/lib/theme.test.ts'],
   'src/lib/ws.ts': ['src/lib/ws.test.ts'],
-  'src/components/accessibilityModal.ts': ['src/components/accessibilityModal.test.ts'],
+  'src/components/preferencesModal.ts': ['src/components/preferencesModal.test.ts'],
   'src/components/pwaBanner.ts': ['src/components/pwaBanner.test.ts'],
   'src/components/qr.ts': ['src/components/qr.test.ts'],
   'src/components/shareModal.ts': ['src/components/shareModal.test.ts'],

@@ -761,9 +761,11 @@ button:focus-visible {
   opacity: 0.5;
 }
 
+/* En retrait d'un pixel : à fleur, le rouge débordait aux coins arrondis. */
 .item-swipe-bg {
   position: absolute;
-  inset: 0;
+  inset: 1px;
+  border-radius: 12px;
   display: flex;
   align-items: center;
   justify-content: flex-end;

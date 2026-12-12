@@ -112,17 +112,16 @@ Cloudflare fait tourner le Worker et le Durable Object localement.
 ## Déployer sur Cloudflare
 
 ```bash
-npx wrangler r2 bucket create koikimanke-photos # une seule fois, avant le premier déploiement
+npx cf r2 buckets create --name koikimanke-photos # une seule fois, avant le premier déploiement
 npm run deploy
 ```
 
-Ceci build le front (`vite build`, qui produit aussi une config Wrangler
-prête à l'emploi dans `dist/`) puis déploie avec `wrangler deploy`. Il faut
-être connecté à un compte Cloudflare (`npx wrangler login` la première
-fois). Le bucket R2 (photos d'articles) doit exister avant le premier
-déploiement : `wrangler.json` référence son nom mais ne le crée pas
-lui-même. En local (`npm run dev`), le plugin Cloudflare le simule
-automatiquement, sans compte ni bucket réel.
+Ceci build le front et le Worker (`vite build`, dans `.cloudflare/output/`)
+puis déploie avec `cf deploy --prebuilt`. Il faut être connecté à un compte
+Cloudflare (`npx cf auth login` la première fois). Le bucket R2 (photos
+d'articles) doit exister avant le premier déploiement :
+`cloudflare.config.ts` référence son nom. En local (`npm run dev`), le plugin
+Cloudflare le simule automatiquement, sans compte ni bucket réel.
 
 ## Déployer sur GitHub Pages
 
@@ -150,7 +149,7 @@ src/                Application front (vue Accueil / vue Liste, composants,
                     utilitaires : websocket, drag & drop, stockage local…)
 e2e/                Tests fonctionnels Playwright (parcours principal, sync
                     temps réel multi-appareils)
-wrangler.json       Configuration Cloudflare (Durable Object, assets SPA)
+cloudflare.config.ts  Configuration Cloudflare (Durable Object, R2, assets SPA)
 ```
 
 ## Qualité et CI/CD

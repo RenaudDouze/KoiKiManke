@@ -92,7 +92,7 @@ export default {
   // job durerait plus de 15 minutes. La liste de fichiers du `commandRunner`
   // ci-dessus vient de `targets`, donc reste synchronisée.
   mutate: selected,
-  ignorePatterns: ["dist", "coverage", "mutation-report", "playwright-report", "test-results", ".wrangler"],
+  ignorePatterns: ["dist", "coverage", "mutation-report", "playwright-report", "test-results", ".wrangler", ".cloudflare"],
   thresholds: {
     high: 100,
     low: 100,

@@ -10,3 +10,8 @@ playwright-report
 test-results
 .stryker-tmp
 mutation-report
+
+.dev.vars*
+!.dev.vars.example
+!.env.example
+.cloudflare/

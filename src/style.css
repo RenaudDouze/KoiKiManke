@@ -1504,3 +1504,12 @@ button:focus-visible {
     flex: 1 0 100%;
   }
 }
+
+/* Grand texte sur écran étroit : boutons resserrés pour tenir sur une rangée. */
+@media (max-width: 30rem) {
+  :root[data-large-text] .list-header {
+    gap: 0;
+    padding-left: 0.2rem;
+    padding-right: 0.2rem;
+  }
+}

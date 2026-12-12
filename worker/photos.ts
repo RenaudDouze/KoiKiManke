@@ -1,4 +1,4 @@
-// Identifiants d'objets photo dans le bucket R2 dédié (voir wrangler.json,
+// Identifiants d'objets photo dans le bucket R2 dédié (voir cloudflare.config.ts,
 // worker/index.ts, worker/listRoom.ts) — jamais l'image elle-même (voir
 // shared/photo.ts pour pourquoi elle vit hors du ListState).
 

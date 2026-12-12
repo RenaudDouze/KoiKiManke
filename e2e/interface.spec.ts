@@ -4,13 +4,16 @@ test("le thème choisi persiste après un rechargement", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("html")).not.toHaveAttribute("data-theme", /.+/);
 
-  await page.click("#theme-toggle");
+  await page.click("[data-preferences]");
+  await page.getByRole("radio", { name: "Clair" }).check();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 
-  await page.click("#theme-toggle");
+  await page.click("[data-preferences]");
+  await expect(page.getByRole("radio", { name: "Clair" })).toBeChecked();
+  await page.getByRole("radio", { name: "Sombre" }).check();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 });
 

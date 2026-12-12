@@ -17,8 +17,7 @@ import { icons } from "../lib/icons";
 import { trapFocus } from "../lib/focusTrap";
 import { resolveCategoryHue } from "../lib/color";
 import { alnumCompare, normalizeForSearch } from "../lib/sort";
-import { cycleThemePreference, getThemePreference, themeLabel, type ThemePreference } from "../lib/theme";
-import { openAccessibilityModal } from "../components/accessibilityModal";
+import { openPreferencesModal, preferencesButtonHtml } from "../components/preferencesModal";
 import { cycleItemSortPreference, getItemSortPreference, itemSortLabel } from "../lib/itemSortPreference";
 import { getHideCheckedPreference, toggleHideCheckedPreference } from "../lib/hideCheckedPreference";
 import { getDeviceName } from "../lib/presence";
@@ -27,7 +26,6 @@ import { PRIVACY_HINT } from "../lib/privacyHint";
 import { getNotificationStatus, notificationStatusLabel, notifyItemAdded, toggleNotifications } from "../lib/notifications";
 import { watchKeyboardInset } from "../lib/keyboardInset";
 
-const THEME_ICON: Record<ThemePreference, string> = { system: icons.themeAuto, light: icons.sun, dark: icons.moon };
 
 // Palette de teintes proposées pour la couleur manuelle d'une catégorie
 // (voir colorPaletteHtml) — un choix curé plutôt qu'un sélecteur de couleur
@@ -371,6 +369,7 @@ export function mountListView(
       searchInput.value = "";
       renderCategories();
     };
+    root.querySelector("[data-preferences]")!.addEventListener("click", openPreferencesModal);
     root.querySelector("#btn-search")!.addEventListener("click", () => {
       searchBar.hidden = !searchBar.hidden;
       if (!searchBar.hidden) searchInput.focus();
@@ -425,11 +424,6 @@ export function mountListView(
         onImportFile: handleImportFile,
       });
     });
-    panel.querySelector('[data-action="theme"]')!.addEventListener("click", (e) => {
-      cycleThemePreference();
-      updateThemeMenuItem(e.currentTarget as HTMLElement);
-    });
-    panel.querySelector('[data-action="accessibility"]')!.addEventListener("click", openAccessibilityModal);
     panel.querySelector('[data-action="item-sort"]')!.addEventListener("click", (e) => {
       cycleItemSortPreference();
       updateItemSortMenuItem(e.currentTarget as HTMLElement);
@@ -1297,11 +1291,10 @@ export function mountListView(
           <div class="menu-panel presence-panel" id="presence-panel" hidden></div>
           <button class="icon-btn" id="btn-search" aria-label="Rechercher">${icons.search}</button>
           ${hideCheckedButtonHtml(getHideCheckedPreference())}
+          ${preferencesButtonHtml()}
           <button class="icon-btn" id="btn-menu" aria-label="Menu">${icons.more}</button>
           <div class="menu-panel" id="menu-panel" hidden>
             <button type="button" data-action="share"><span class="menu-item-icon">${icons.share}</span>Partager</button>
-            <button type="button" data-action="theme">${themeMenuHtml(getThemePreference())}</button>
-            <button type="button" data-action="accessibility"><span class="menu-item-icon">${icons.accessibility}</span>Accessibilité</button>
             <button type="button" data-action="item-sort">${itemSortMenuHtml(getItemSortPreference())}</button>
             <button type="button" data-action="notifications">${notificationsMenuHtml(getNotificationStatus())}</button>
             <button type="button" data-action="manage-categories"><span class="menu-item-icon">${icons.tag}</span>Gérer les catégories</button>
@@ -1337,14 +1330,6 @@ export function mountListView(
         <p class="list-privacy-note">${PRIVACY_HINT}</p>
       </div>
     `;
-  }
-
-  function themeMenuHtml(pref: ThemePreference): string {
-    return `<span class="menu-item-icon">${THEME_ICON[pref]}</span> Thème : ${themeLabel(pref)}`;
-  }
-
-  function updateThemeMenuItem(button: HTMLElement): void {
-    button.innerHTML = themeMenuHtml(getThemePreference());
   }
 
   function itemSortMenuHtml(pref: ReturnType<typeof getItemSortPreference>): string {

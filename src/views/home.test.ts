@@ -23,8 +23,11 @@ vi.mock("../lib/storage", () => ({
   toggleFavoriteList: (...args: unknown[]) => toggleFavoriteList(...args),
 }));
 
-const openAccessibilityModal = vi.fn();
-vi.mock("../components/accessibilityModal", () => ({ openAccessibilityModal: () => openAccessibilityModal() }));
+const openPreferencesModal = vi.fn();
+vi.mock("../components/preferencesModal", async (original) => ({
+  ...(await original<typeof import("../components/preferencesModal")>()),
+  openPreferencesModal: () => openPreferencesModal(),
+}));
 
 function sampleState(overrides: Partial<ListState> = {}): ListState {
   return { code: "ABCDEF", name: "Courses", items: [], categories: [], history: [], createdAt: 0, updatedAt: 0, ...overrides };
@@ -101,14 +104,12 @@ describe("mountHomeView", () => {
     expect(root.querySelector(".recent-name")?.innerHTML).not.toContain("<img");
   });
 
-  it("le bouton de thème cycle la préférence et se ré-affiche", () => {
+  it("le bouton des réglages ouvre le panneau", () => {
     mountHomeView(root, navigate);
-    const before = root.querySelector("#theme-toggle")?.getAttribute("aria-label");
-
-    (root.querySelector("#theme-toggle") as HTMLButtonElement).click();
-
-    const after = root.querySelector("#theme-toggle")?.getAttribute("aria-label");
-    expect(after).not.toBe(before);
+    const btn = root.querySelector("[data-preferences]") as HTMLButtonElement;
+    expect(btn.getAttribute("aria-label")).toBe("Apparence et accessibilité");
+    btn.click();
+    expect(openPreferencesModal).toHaveBeenCalledTimes(1);
   });
 
   it("le monogramme douzeEnsemble mène au site et porte un nom accessible", () => {
@@ -118,14 +119,6 @@ describe("mountHomeView", () => {
     const img = link.querySelector("img")!;
     expect(img.getAttribute("src")).toBe(`${import.meta.env.BASE_URL}monogramme.svg`);
     expect(img.getAttribute("alt")).toBe("Site douzeEnsemble");
-  });
-
-  it("le bouton d'accessibilité ouvre la modale dédiée", () => {
-    mountHomeView(root, navigate);
-
-    (root.querySelector("#a11y-toggle") as HTMLButtonElement).click();
-
-    expect(openAccessibilityModal).toHaveBeenCalledTimes(1);
   });
 
   it("créer une liste : appelle createList, mémorise la liste puis navigue", async () => {
@@ -390,19 +383,6 @@ describe("mountHomeView", () => {
       expect(on.getAttribute("aria-pressed")).toBe("true");
       expect(off.getAttribute("aria-label")).toBe("Ajouter aux favoris");
       expect(off.getAttribute("aria-pressed")).toBe("false");
-    });
-
-    it("le bouton de thème affiche l'icône du thème courant", () => {
-      for (const [theme, label] of [["system", "Auto"], ["light", "Clair"], ["dark", "Sombre"]] as const) {
-        localStorage.setItem("nldc:theme", theme);
-        mountHomeView(root, navigate);
-        const btn = root.querySelector("#theme-toggle")!;
-        expect(btn.getAttribute("aria-label")).toBe(`Thème : ${label}`);
-        expect(btn.querySelector("svg")).not.toBeNull();
-        expect(btn.textContent).not.toContain("undefined");
-        root.dataset[theme] = btn.innerHTML.replace(/\s+/g, " ");
-      }
-      expect(new Set(Object.values(root.dataset)).size).toBe(3);
     });
 
     it("les deux formulaires bloquent l'envoi natif du navigateur", () => {

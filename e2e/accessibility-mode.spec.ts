@@ -16,8 +16,7 @@ test("les réglages d'accessibilité s'appliquent indépendamment et persistent 
   // Contraste renforcé : le texte passe en noir pur (thème clair).
   await page.locator('input[data-key="highContrast"]').check();
   await expect(page.locator("html")).toHaveAttribute("data-high-contrast", "");
-  const textColor = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--text").trim());
-  expect(textColor).toBe("#000000");
+  await expect(page.locator("body")).toHaveCSS("color", "rgb(0, 0, 0)");
 
   // Animations coupées, y compris celles posées en ligne par le JS.
   await page.locator('input[data-key="reduceMotion"]').check();

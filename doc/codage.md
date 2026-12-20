@@ -8,9 +8,11 @@ Le détail de la philosophie de test et de la CI est dans `CLAUDE.md` ; ce fichi
 - Ajouter un test à côté du fichier modifié ; couverture et mutation restent à 100 %.
 - Garder la logique dans des fonctions pures, la coque (DOM, réseau, stockage) la plus fine possible.
 - Un nouveau module s'ajoute aux `targets` de `stryker.config.mjs`.
+- Le serveur est garant de la donnée (DATA-01…03 du guide) : le client n'anticipe ni ne recalcule rien ; après un envoi, il contrôle l'état reçu, prévient l'utilisateur et lui permet de renvoyer (`expectPriority` dans `src/views/list.ts`).
 
 ## À éviter
 
 - Baisser un seuil (couverture, mutation) ou ajouter un `Stryker disable` sans raison écrite.
+- Une mise à jour optimiste : l'écran ne change que lorsque le serveur renvoie l'état.
 - Importer à rebours des couches (voir `doc/architecture.md`) : `npm run lint` échoue.
 - Référencer une action GitHub par un tag : toujours par SHA.

@@ -513,12 +513,11 @@ test("la priorité d'un article se cycle par clic, sans changer l'ordre des arti
   await expect(poiresItem).toHaveAttribute("data-priority", "0");
 });
 
-test("changer la priorité s'affiche immédiatement, sans attendre la confirmation serveur", async ({ page }) => {
+test("changer la priorité n'est affichée qu'une fois confirmée par le serveur", async ({ page }) => {
   // Retarde artificiellement tous les messages entrants (serveur -> page) le
-  // temps du test, mais laisse circuler ceux sortants (page -> serveur)
-  // sans délai : si le badge de priorité n'apparaissait qu'après l'aller-
-  // retour serveur (comme avant la mise à jour optimiste), l'assertion au
-  // timeout court ci-dessous échouerait.
+  // temps du test, mais laisse circuler ceux sortants (page -> serveur) : le
+  // client n'anticipe rien, le badge de priorité ne change que lorsque le serveur renvoie
+  // l'état (DATA-01).
   await page.routeWebSocket(
     (url) => url.pathname.endsWith("/ws"),
     (ws) => {
@@ -541,7 +540,9 @@ test("changer la priorité s'affiche immédiatement, sans attendre la confirmati
   const priorityBtn = page.locator(".item-priority");
   await expect(priorityBtn).toHaveAttribute("data-priority", "1");
   await priorityBtn.click();
-  await expect(priorityBtn).toHaveAttribute("data-priority", "2", { timeout: 400 });
+  await page.waitForTimeout(500);
+  await expect(priorityBtn).toHaveAttribute("data-priority", "1");
+  await expect(priorityBtn).toHaveAttribute("data-priority", "2", { timeout: 10_000 });
 });
 
 test("on peut choisir manuellement la couleur d'une catégorie, puis revenir à l'automatique", async ({ page }) => {

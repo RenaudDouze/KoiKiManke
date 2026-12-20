@@ -176,36 +176,70 @@ export function mountListView(
     setTimeout(() => {
       if (disposed || intendedPriority.get(itemId) !== priority) return;
       const item = state!.items.find((i) => i.id === itemId);
-      if (item && priorityOf(item) !== priority) showSyncAlert(item.name, priority, itemId);
+      if (item && priorityOf(item) !== priority) {
+        showSyncAlert(
+          `« ${item.name} » n'a pas pris la priorité « ${PRIORITY_LABELS[priority]} ».`,
+          (next) => {
+            const current = next.items.find((i) => i.id === itemId);
+            return !!current && priorityOf(current) === priority;
+          },
+          () => expectPriority(itemId, priority),
+        );
+      }
     }, SYNC_CHECK_MS);
   }
 
-  function showSyncAlert(name: string, priority: Priority, itemId: string): void {
+  // L'alerte affichée (une seule à la fois) et ce qui la lève : un état du
+  // serveur qui porte la valeur attendue.
+  let syncAlertConfirmed: ((next: ListState) => boolean) | null = null;
+
+  function showSyncAlert(message: string, confirmed: (next: ListState) => boolean, retry: () => void): void {
     document.getElementById("sync-alert")?.remove();
     const el = document.createElement("div");
     el.id = "sync-alert";
     el.className = "undo-toast";
     el.setAttribute("role", "alert");
-    el.dataset.itemId = itemId;
-    el.dataset.priority = String(priority);
     const text = document.createElement("span");
-    text.textContent = `« ${name} » n'a pas pris la priorité « ${PRIORITY_LABELS[priority]} ».`;
-    const retry = document.createElement("button");
-    retry.type = "button";
-    retry.textContent = "Renvoyer";
-    retry.addEventListener("click", () => {
+    text.textContent = message;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Renvoyer";
+    button.addEventListener("click", () => {
       el.remove();
-      expectPriority(itemId, priority);
+      retry();
     });
-    el.append(text, retry);
+    el.append(text, button);
     document.body.appendChild(el);
+    syncAlertConfirmed = confirmed;
   }
 
-  /** L'alerte affichée tombe dès qu'un état porte la priorité attendue. */
+  /** L'alerte affichée tombe dès qu'un état porte la valeur attendue. */
   function dismissSyncAlertIfConfirmed(next: ListState): void {
     const alert = document.getElementById("sync-alert");
-    const item = next.items.find((i) => i.id === alert?.dataset.itemId);
-    if (alert && item && String(priorityOf(item)) === alert.dataset.priority) alert.remove();
+    if (alert && syncAlertConfirmed!(next)) alert.remove();
+  }
+
+  /** DATA-03 pour le renommage d'une suggestion : le serveur est garant de la
+   * clé. On contrôle qu'une suggestion porte bien la nouvelle clé (renommée,
+   * ou fusionnée dans l'existante). Un renommage plus récent de la même ligne
+   * périme le contrôle du précédent. */
+  const pendingRenames = new Set<string>();
+
+  function expectRename(oldKey: string, label: string): void {
+    const newKey = historyKey(label);
+    pendingRenames.delete(oldKey);
+    pendingRenames.add(newKey);
+    conn.send({ type: "updateHistoryEntry", key: oldKey, label });
+    setTimeout(() => {
+      if (disposed || !pendingRenames.has(newKey)) return;
+      if (!state!.history.some((h) => h.key === newKey)) {
+        showSyncAlert(
+          `« ${label} » n'a pas été enregistré comme nom de la suggestion.`,
+          (next) => next.history.some((h) => h.key === newKey),
+          () => expectRename(oldKey, label),
+        );
+      }
+    }, SYNC_CHECK_MS);
   }
 
   function onStateUpdate(next: ListState) {
@@ -802,7 +836,7 @@ export function mountListView(
                 return;
               }
               const oldKey = el.dataset.key!;
-              conn.send({ type: "updateHistoryEntry", key: oldKey, label: value });
+              expectRename(oldKey, value);
               // Retag this row's data-key immediately, without waiting for the
               // round trip: a rename changes the entry's dedupe key (see
               // historyKey/updateHistoryEntry in worker/reducer.ts), so an

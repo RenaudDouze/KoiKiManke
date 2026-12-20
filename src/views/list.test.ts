@@ -1801,6 +1801,87 @@ describe("mountListView", () => {
       expect(conn.send).not.toHaveBeenCalledWith(expect.objectContaining({ type: "updateHistoryEntry" }));
     });
 
+    describe("contrôle du renommage enregistré (DATA-03)", () => {
+      beforeEach(() => vi.useFakeTimers());
+      afterEach(() => vi.useRealTimers());
+
+      const alertEl = () => document.getElementById("sync-alert");
+      const rename = async (to: string, history = [makeHistory({ key: "pommes", label: "Pommes" })]) => {
+        const conn = await mount(sampleState({ history }));
+        root.querySelector('[data-action="manage-suggestions"]')?.dispatchEvent(new Event("click"));
+        const nameEl = document.querySelector(".suggestion-name") as HTMLElement;
+        nameEl.click();
+        findStartEdit(nameEl).opts.onCommit(to);
+        return { conn, nameEl };
+      };
+
+      it("un état qui porte la nouvelle clé ne déclenche aucune alerte", async () => {
+        const { conn } = await rename("Poires");
+        conn.emitState(sampleState({ history: [makeHistory({ key: "poires", label: "Poires" })] }));
+        vi.advanceTimersByTime(5000);
+        expect(alertEl()).toBeNull();
+      });
+
+      it("une fusion dans une suggestion existante compte comme enregistrée", async () => {
+        const { conn } = await rename("Poires", [
+          makeHistory({ key: "pommes", label: "Pommes" }),
+          makeHistory({ key: "poires", label: "Poires" }),
+          makeHistory({ key: "kiwi", label: "Kiwi" }),
+        ]);
+        conn.emitState(sampleState({ history: [makeHistory({ key: "poires", label: "Poires" }), makeHistory({ key: "kiwi", label: "Kiwi" })] }));
+        vi.advanceTimersByTime(5000);
+        expect(alertEl()).toBeNull();
+      });
+
+      it("sans la nouvelle clé après 3 s, prévient et permet de renvoyer", async () => {
+        const { conn } = await rename("Poires");
+        vi.advanceTimersByTime(2999);
+        expect(alertEl()).toBeNull();
+        vi.advanceTimersByTime(1);
+        const alert = alertEl()!;
+        expect(alert.getAttribute("role")).toBe("alert");
+        expect(alert.className).toBe("undo-toast");
+        expect(alert.querySelector("span")!.textContent).toBe("« Poires » n'a pas été enregistré comme nom de la suggestion.");
+        expect(alert.querySelector("button")!.type).toBe("button");
+        expect(alert.querySelector("button")!.textContent).toBe("Renvoyer");
+        conn.send.mockClear();
+        (alert.querySelector("button") as HTMLButtonElement).click();
+        expect(alertEl()).toBeNull();
+        expect(conn.send).toHaveBeenCalledWith({ type: "updateHistoryEntry", key: "pommes", label: "Poires" });
+      });
+
+      it("le renvoi est lui aussi contrôlé, et une confirmation retire l'alerte", async () => {
+        const kiwi = makeHistory({ key: "kiwi", label: "Kiwi" });
+        const { conn } = await rename("Poires", [makeHistory({ key: "pommes", label: "Pommes" }), kiwi]);
+        vi.advanceTimersByTime(3000);
+        (alertEl()!.querySelector("button") as HTMLButtonElement).click();
+        vi.advanceTimersByTime(3000);
+        expect(alertEl()).not.toBeNull();
+        conn.emitState(sampleState({ history: [makeHistory({ key: "pommes", label: "Pommes" }), kiwi] }));
+        expect(alertEl()).not.toBeNull();
+        conn.emitState(sampleState({ history: [makeHistory({ key: "poires", label: "Poires" }), kiwi] }));
+        expect(alertEl()).toBeNull();
+      });
+
+      it("un second renommage de la même ligne périme le contrôle du premier", async () => {
+        const { nameEl } = await rename("Poires");
+        vi.advanceTimersByTime(1000);
+        nameEl.click();
+        findStartEdit(nameEl).opts.onCommit("Abricots");
+        vi.advanceTimersByTime(2500); // le contrôle du premier tombe : périmé
+        expect(alertEl()).toBeNull();
+        vi.advanceTimersByTime(1000);
+        expect(alertEl()!.querySelector("span")!.textContent).toBe("« Abricots » n'a pas été enregistré comme nom de la suggestion.");
+      });
+
+      it("quitter la vue annule le contrôle en attente", async () => {
+        await rename("Poires");
+        cleanup!();
+        vi.advanceTimersByTime(5000);
+        expect(alertEl()).toBeNull();
+      });
+    });
+
     it("changer la catégorie d'une suggestion envoie updateHistoryEntry", async () => {
       const conn = await mount(sampleState({ categories: [makeCategory({ id: "c1" })], history: [makeHistory({ key: "pommes" })] }));
       root.querySelector('[data-action="manage-suggestions"]')?.dispatchEvent(new Event("click"));

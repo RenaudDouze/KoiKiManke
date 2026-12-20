@@ -886,15 +886,129 @@ describe("mountListView", () => {
       expect(vibrate).not.toHaveBeenCalled();
     });
 
-    it("cliquer sur la priorité la fait cycler, avec mise à jour optimiste immédiate", async () => {
+    it("cliquer sur la priorité l'envoie sans rien anticiper ; l'état du serveur fixe le badge", async () => {
       const conn = await mount(sampleState({ items: [makeItem({ id: "i1" })] }));
       const btn = root.querySelector(".item-priority") as HTMLButtonElement;
       expect(btn.dataset.priority).toBe("1"); // Normale par défaut
 
       btn.click();
 
-      expect(root.querySelector(".item-priority")?.getAttribute("data-priority")).toBe("2");
       expect(conn.send).toHaveBeenCalledWith({ type: "updateItem", id: "i1", priority: 2 });
+      expect(root.querySelector(".item-priority")?.getAttribute("data-priority")).toBe("1");
+      conn.emitState(sampleState({ items: [makeItem({ id: "i1", priority: 2 })] }));
+      expect(root.querySelector(".item-priority")?.getAttribute("data-priority")).toBe("2");
+    });
+
+    describe("contrôle de la priorité enregistrée (DATA-03)", () => {
+      beforeEach(() => vi.useFakeTimers());
+      afterEach(() => vi.useRealTimers());
+
+      const rowOf = (id: string) => root.querySelector(`.item[data-id="${id}"]`) as HTMLElement;
+      const clickPriority = (id = "i1") => (rowOf(id).querySelector(".item-priority") as HTMLButtonElement).click();
+      const alertEl = () => document.getElementById("sync-alert");
+      const two = (p1: Partial<Item> = {}, p2: Partial<Item> = {}) => [makeItem({ id: "i1", ...p1 }), makeItem({ id: "i2", order: 1, ...p2 })];
+
+      it("un état qui porte la priorité demandée ne déclenche aucune alerte", async () => {
+        const conn = await mount(sampleState({ items: two() }));
+        clickPriority();
+        conn.emitState(sampleState({ items: two({ priority: 2 }) }));
+        vi.advanceTimersByTime(5000);
+        expect(alertEl()).toBeNull();
+      });
+
+      it("l'état d'un autre appareil arrivé avant le nôtre ne déclenche pas d'alerte", async () => {
+        const conn = await mount(sampleState({ items: two() }));
+        clickPriority();
+        conn.emitState(sampleState({ name: "Autre", items: two() }));
+        vi.advanceTimersByTime(2000);
+        conn.emitState(sampleState({ items: two({ priority: 2 }) }));
+        vi.advanceTimersByTime(5000);
+        expect(alertEl()).toBeNull();
+      });
+
+      it("sans la priorité demandée après 3 s, prévient et permet de renvoyer", async () => {
+        const conn = await mount(sampleState({ items: two() }));
+        clickPriority();
+        vi.advanceTimersByTime(2999);
+        expect(alertEl()).toBeNull();
+        vi.advanceTimersByTime(1);
+        const alert = alertEl()!;
+        expect(alert.getAttribute("role")).toBe("alert");
+        expect(alert.className).toBe("undo-toast");
+        expect(alert.querySelector("span")!.textContent).toBe("« Pommes » n'a pas pris la priorité « Haute ».");
+        expect(alert.querySelector("button")!.type).toBe("button");
+        expect(alert.querySelector("button")!.textContent).toBe("Renvoyer");
+        conn.send.mockClear();
+        (alert.querySelector("button") as HTMLButtonElement).click();
+        expect(alertEl()).toBeNull();
+        expect(conn.send).toHaveBeenCalledWith({ type: "updateItem", id: "i1", priority: 2 });
+      });
+
+      it("le renvoi est lui aussi contrôlé, et une confirmation retire l'alerte", async () => {
+        const conn = await mount(sampleState({ items: two() }));
+        clickPriority();
+        vi.advanceTimersByTime(3000);
+        (alertEl()!.querySelector("button") as HTMLButtonElement).click();
+        vi.advanceTimersByTime(3000);
+        expect(alertEl()).not.toBeNull();
+        conn.emitState(sampleState({ items: two({ priority: 2 }) }));
+        expect(alertEl()).toBeNull();
+      });
+
+      it("l'alerte reste tant qu'aucun état ne porte la priorité, même si l'article a disparu", async () => {
+        const conn = await mount(sampleState({ items: two() }));
+        clickPriority();
+        vi.advanceTimersByTime(3000);
+        conn.emitState(sampleState({ items: two() }));
+        expect(alertEl()).not.toBeNull();
+        conn.emitState(sampleState({ items: [makeItem({ id: "i2", order: 1, priority: 2 }), makeItem({ id: "i1" })] }));
+        expect(alertEl()).not.toBeNull();
+        conn.emitState(sampleState({ items: [makeItem({ id: "i2", order: 1 })] }));
+        expect(alertEl()).not.toBeNull();
+      });
+
+      it("une seule alerte à la fois", async () => {
+        await mount(sampleState({ items: two() }));
+        clickPriority();
+        vi.advanceTimersByTime(3000);
+        clickPriority("i2");
+        vi.advanceTimersByTime(3000);
+        expect(document.querySelectorAll("#sync-alert")).toHaveLength(1);
+        expect(alertEl()!.querySelector("span")!.textContent).toContain("« Pommes »");
+      });
+
+      it("un article supprimé entre-temps ne déclenche pas d'alerte", async () => {
+        const conn = await mount(sampleState({ items: two() }));
+        clickPriority();
+        conn.emitState(sampleState({ items: [makeItem({ id: "i2", order: 1 })] }));
+        vi.advanceTimersByTime(5000);
+        expect(alertEl()).toBeNull();
+      });
+
+      it("une nouvelle demande avant la fin du contrôle périme la précédente", async () => {
+        const conn = await mount(sampleState({ items: two() }));
+        clickPriority(); // demande 2
+        vi.advanceTimersByTime(1000);
+        conn.emitState(sampleState({ items: two({ priority: 0 }) })); // un autre appareil l'a mise à Basse
+        clickPriority(); // demande 1 (Normale)
+        vi.advanceTimersByTime(2500); // le contrôle de la première (Haute) tombe : périmé
+        expect(alertEl()).toBeNull();
+        vi.advanceTimersByTime(1000);
+        expect(alertEl()!.querySelector("span")!.textContent).toBe("« Pommes » n'a pas pris la priorité « Normale ».");
+      });
+
+      it("quitter la vue retire l'alerte et annule le contrôle en attente", async () => {
+        await mount(sampleState({ items: two() }));
+        clickPriority();
+        vi.advanceTimersByTime(3000);
+        expect(alertEl()).not.toBeNull();
+        cleanup!();
+        expect(alertEl()).toBeNull();
+        clickPriority("i2");
+        cleanup!();
+        vi.advanceTimersByTime(5000);
+        expect(alertEl()).toBeNull();
+      });
     });
 
     it("cliquer sur la priorité d'un article introuvable (retiré entre-temps) ne fait rien", async () => {

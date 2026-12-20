@@ -78,6 +78,7 @@ export function mountListView(
   importParam: string | null = null,
 ): () => void {
   let state: ListState | null = getCachedListState(code);
+  let disposed = false;
   // Seul l'état « aucune liste disponible » (state nul) affiche l'écran de
   // chargement ou d'erreur (voir render()) : les valeurs initiales de ces deux
   // drapeaux n'ont d'effet que dans ce cas.
@@ -161,9 +162,56 @@ export function mountListView(
     el.querySelector("button")!.addEventListener("click", undoLast);
   }
 
+  /** DATA-03 : le serveur est garant de la priorité. Après l'envoi, on
+   * contrôle que l'état reçu porte bien la priorité demandée ; s'il ne l'a
+   * pas après SYNC_CHECK_MS (l'état d'un autre appareil peut arriver avant le
+   * nôtre), on prévient l'utilisateur et on lui permet de renvoyer. Seule la
+   * dernière demande pour un article compte. */
+  const SYNC_CHECK_MS = 3000;
+  const intendedPriority = new Map<string, Priority>();
+
+  function expectPriority(itemId: string, priority: Priority): void {
+    intendedPriority.set(itemId, priority);
+    conn.send({ type: "updateItem", id: itemId, priority });
+    setTimeout(() => {
+      if (disposed || intendedPriority.get(itemId) !== priority) return;
+      const item = state!.items.find((i) => i.id === itemId);
+      if (item && priorityOf(item) !== priority) showSyncAlert(item.name, priority, itemId);
+    }, SYNC_CHECK_MS);
+  }
+
+  function showSyncAlert(name: string, priority: Priority, itemId: string): void {
+    document.getElementById("sync-alert")?.remove();
+    const el = document.createElement("div");
+    el.id = "sync-alert";
+    el.className = "undo-toast";
+    el.setAttribute("role", "alert");
+    el.dataset.itemId = itemId;
+    el.dataset.priority = String(priority);
+    const text = document.createElement("span");
+    text.textContent = `« ${name} » n'a pas pris la priorité « ${PRIORITY_LABELS[priority]} ».`;
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.textContent = "Renvoyer";
+    retry.addEventListener("click", () => {
+      el.remove();
+      expectPriority(itemId, priority);
+    });
+    el.append(text, retry);
+    document.body.appendChild(el);
+  }
+
+  /** L'alerte affichée tombe dès qu'un état porte la priorité attendue. */
+  function dismissSyncAlertIfConfirmed(next: ListState): void {
+    const alert = document.getElementById("sync-alert");
+    const item = next.items.find((i) => i.id === alert?.dataset.itemId);
+    if (alert && item && String(priorityOf(item)) === alert.dataset.priority) alert.remove();
+  }
+
   function onStateUpdate(next: ListState) {
     const previous = state;
     state = next;
+    dismissSyncAlertIfConfirmed(next);
     notFound = false;
     cacheListState(next);
     touchRecentList(next.code, next.name);
@@ -1093,13 +1141,10 @@ export function mountListView(
         const item = state!.items.find((i) => i.id === btn.dataset.id);
         if (!item) return;
         const next = cyclePriority(priorityOf(item));
-        // Mise à jour optimiste : sans elle, le badge n'apparaît qu'après
-        // l'aller-retour serveur (contrairement à la case à cocher, qui a
-        // un retour visuel natif immédiat). L'état reçu en confirmation
-        // écrasera de toute façon cette valeur locale (voir onStateUpdate).
-        item.priority = next;
-        renderCategories();
-        conn.send({ type: "updateItem", id: item.id, priority: next });
+        // Aucun état anticipé : le badge change quand le serveur renvoie
+        // l'état (DATA-01) ; on contrôle ensuite qu'il a retenu la priorité
+        // demandée (DATA-03, voir expectPriority).
+        expectPriority(item.id, next);
       });
     });
 
@@ -1381,6 +1426,8 @@ export function mountListView(
   }
 
   return () => {
+    disposed = true;
+    document.getElementById("sync-alert")?.remove();
     conn.disconnect();
     disposeInteractions();
     disposeKeyboardInset();

@@ -20,6 +20,8 @@ const { FakeListConnection, fakeConnectionInstances } = vi.hoisted(() => {
     private presenceListeners: Listener<unknown>[] = [];
     private errorListeners: Listener<unknown>[] = [];
     private connListeners: Listener<unknown>[] = [];
+    private unconfirmedListeners: Listener<unknown>[] = [];
+    private confirmedListeners: Listener<unknown>[] = [];
 
     constructor(
       public code: string,
@@ -42,6 +44,20 @@ const { FakeListConnection, fakeConnectionInstances } = vi.hoisted(() => {
     onConnectionChange(l: Listener<unknown>) {
       this.connListeners.push(l);
       return () => (this.connListeners = this.connListeners.filter((x) => x !== l));
+    }
+    onUnconfirmed(l: Listener<unknown>) {
+      this.unconfirmedListeners.push(l);
+      return () => {};
+    }
+    onConfirmed(l: Listener<unknown>) {
+      this.confirmedListeners.push(l);
+      return () => {};
+    }
+    emitUnconfirmed(u: unknown) {
+      for (const l of [...this.unconfirmedListeners]) l(u);
+    }
+    emitConfirmed(k: unknown) {
+      for (const l of [...this.confirmedListeners]) l(k);
     }
     emitState(s: unknown) {
       for (const l of [...this.stateListeners]) l(s);
@@ -899,118 +915,6 @@ describe("mountListView", () => {
       expect(root.querySelector(".item-priority")?.getAttribute("data-priority")).toBe("2");
     });
 
-    describe("contrôle de la priorité enregistrée (DATA-03)", () => {
-      beforeEach(() => vi.useFakeTimers());
-      afterEach(() => vi.useRealTimers());
-
-      const rowOf = (id: string) => root.querySelector(`.item[data-id="${id}"]`) as HTMLElement;
-      const clickPriority = (id = "i1") => (rowOf(id).querySelector(".item-priority") as HTMLButtonElement).click();
-      const alertEl = () => document.getElementById("sync-alert");
-      const two = (p1: Partial<Item> = {}, p2: Partial<Item> = {}) => [makeItem({ id: "i1", ...p1 }), makeItem({ id: "i2", order: 1, ...p2 })];
-
-      it("un état qui porte la priorité demandée ne déclenche aucune alerte", async () => {
-        const conn = await mount(sampleState({ items: two() }));
-        clickPriority();
-        conn.emitState(sampleState({ items: two({ priority: 2 }) }));
-        vi.advanceTimersByTime(5000);
-        expect(alertEl()).toBeNull();
-      });
-
-      it("l'état d'un autre appareil arrivé avant le nôtre ne déclenche pas d'alerte", async () => {
-        const conn = await mount(sampleState({ items: two() }));
-        clickPriority();
-        conn.emitState(sampleState({ name: "Autre", items: two() }));
-        vi.advanceTimersByTime(2000);
-        conn.emitState(sampleState({ items: two({ priority: 2 }) }));
-        vi.advanceTimersByTime(5000);
-        expect(alertEl()).toBeNull();
-      });
-
-      it("sans la priorité demandée après 3 s, prévient et permet de renvoyer", async () => {
-        const conn = await mount(sampleState({ items: two() }));
-        clickPriority();
-        vi.advanceTimersByTime(2999);
-        expect(alertEl()).toBeNull();
-        vi.advanceTimersByTime(1);
-        const alert = alertEl()!;
-        expect(alert.getAttribute("role")).toBe("alert");
-        expect(alert.className).toBe("undo-toast");
-        expect(alert.querySelector("span")!.textContent).toBe("« Pommes » n'a pas pris la priorité « Haute ».");
-        expect(alert.querySelector("button")!.type).toBe("button");
-        expect(alert.querySelector("button")!.textContent).toBe("Renvoyer");
-        conn.send.mockClear();
-        (alert.querySelector("button") as HTMLButtonElement).click();
-        expect(alertEl()).toBeNull();
-        expect(conn.send).toHaveBeenCalledWith({ type: "updateItem", id: "i1", priority: 2 });
-      });
-
-      it("le renvoi est lui aussi contrôlé, et une confirmation retire l'alerte", async () => {
-        const conn = await mount(sampleState({ items: two() }));
-        clickPriority();
-        vi.advanceTimersByTime(3000);
-        (alertEl()!.querySelector("button") as HTMLButtonElement).click();
-        vi.advanceTimersByTime(3000);
-        expect(alertEl()).not.toBeNull();
-        conn.emitState(sampleState({ items: two({ priority: 2 }) }));
-        expect(alertEl()).toBeNull();
-      });
-
-      it("l'alerte reste tant qu'aucun état ne porte la priorité, même si l'article a disparu", async () => {
-        const conn = await mount(sampleState({ items: two() }));
-        clickPriority();
-        vi.advanceTimersByTime(3000);
-        conn.emitState(sampleState({ items: two() }));
-        expect(alertEl()).not.toBeNull();
-        conn.emitState(sampleState({ items: [makeItem({ id: "i2", order: 1, priority: 2 }), makeItem({ id: "i1" })] }));
-        expect(alertEl()).not.toBeNull();
-        conn.emitState(sampleState({ items: [makeItem({ id: "i2", order: 1 })] }));
-        expect(alertEl()).not.toBeNull();
-      });
-
-      it("une seule alerte à la fois", async () => {
-        await mount(sampleState({ items: two() }));
-        clickPriority();
-        vi.advanceTimersByTime(3000);
-        clickPriority("i2");
-        vi.advanceTimersByTime(3000);
-        expect(document.querySelectorAll("#sync-alert")).toHaveLength(1);
-        expect(alertEl()!.querySelector("span")!.textContent).toContain("« Pommes »");
-      });
-
-      it("un article supprimé entre-temps ne déclenche pas d'alerte", async () => {
-        const conn = await mount(sampleState({ items: two() }));
-        clickPriority();
-        conn.emitState(sampleState({ items: [makeItem({ id: "i2", order: 1 })] }));
-        vi.advanceTimersByTime(5000);
-        expect(alertEl()).toBeNull();
-      });
-
-      it("une nouvelle demande avant la fin du contrôle périme la précédente", async () => {
-        const conn = await mount(sampleState({ items: two() }));
-        clickPriority(); // demande 2
-        vi.advanceTimersByTime(1000);
-        conn.emitState(sampleState({ items: two({ priority: 0 }) })); // un autre appareil l'a mise à Basse
-        clickPriority(); // demande 1 (Normale)
-        vi.advanceTimersByTime(2500); // le contrôle de la première (Haute) tombe : périmé
-        expect(alertEl()).toBeNull();
-        vi.advanceTimersByTime(1000);
-        expect(alertEl()!.querySelector("span")!.textContent).toBe("« Pommes » n'a pas pris la priorité « Normale ».");
-      });
-
-      it("quitter la vue retire l'alerte et annule le contrôle en attente", async () => {
-        await mount(sampleState({ items: two() }));
-        clickPriority();
-        vi.advanceTimersByTime(3000);
-        expect(alertEl()).not.toBeNull();
-        cleanup!();
-        expect(alertEl()).toBeNull();
-        clickPriority("i2");
-        cleanup!();
-        vi.advanceTimersByTime(5000);
-        expect(alertEl()).toBeNull();
-      });
-    });
-
     it("cliquer sur la priorité d'un article introuvable (retiré entre-temps) ne fait rien", async () => {
       const conn = await mount(sampleState({ items: [makeItem({ id: "i1" })] }));
       const btn = root.querySelector(".item-priority") as HTMLButtonElement;
@@ -1801,87 +1705,6 @@ describe("mountListView", () => {
       expect(conn.send).not.toHaveBeenCalledWith(expect.objectContaining({ type: "updateHistoryEntry" }));
     });
 
-    describe("contrôle du renommage enregistré (DATA-03)", () => {
-      beforeEach(() => vi.useFakeTimers());
-      afterEach(() => vi.useRealTimers());
-
-      const alertEl = () => document.getElementById("sync-alert");
-      const rename = async (to: string, history = [makeHistory({ key: "pommes", label: "Pommes" })]) => {
-        const conn = await mount(sampleState({ history }));
-        root.querySelector('[data-action="manage-suggestions"]')?.dispatchEvent(new Event("click"));
-        const nameEl = document.querySelector(".suggestion-name") as HTMLElement;
-        nameEl.click();
-        findStartEdit(nameEl).opts.onCommit(to);
-        return { conn, nameEl };
-      };
-
-      it("un état qui porte la nouvelle clé ne déclenche aucune alerte", async () => {
-        const { conn } = await rename("Poires");
-        conn.emitState(sampleState({ history: [makeHistory({ key: "poires", label: "Poires" })] }));
-        vi.advanceTimersByTime(5000);
-        expect(alertEl()).toBeNull();
-      });
-
-      it("une fusion dans une suggestion existante compte comme enregistrée", async () => {
-        const { conn } = await rename("Poires", [
-          makeHistory({ key: "pommes", label: "Pommes" }),
-          makeHistory({ key: "poires", label: "Poires" }),
-          makeHistory({ key: "kiwi", label: "Kiwi" }),
-        ]);
-        conn.emitState(sampleState({ history: [makeHistory({ key: "poires", label: "Poires" }), makeHistory({ key: "kiwi", label: "Kiwi" })] }));
-        vi.advanceTimersByTime(5000);
-        expect(alertEl()).toBeNull();
-      });
-
-      it("sans la nouvelle clé après 3 s, prévient et permet de renvoyer", async () => {
-        const { conn } = await rename("Poires");
-        vi.advanceTimersByTime(2999);
-        expect(alertEl()).toBeNull();
-        vi.advanceTimersByTime(1);
-        const alert = alertEl()!;
-        expect(alert.getAttribute("role")).toBe("alert");
-        expect(alert.className).toBe("undo-toast");
-        expect(alert.querySelector("span")!.textContent).toBe("« Poires » n'a pas été enregistré comme nom de la suggestion.");
-        expect(alert.querySelector("button")!.type).toBe("button");
-        expect(alert.querySelector("button")!.textContent).toBe("Renvoyer");
-        conn.send.mockClear();
-        (alert.querySelector("button") as HTMLButtonElement).click();
-        expect(alertEl()).toBeNull();
-        expect(conn.send).toHaveBeenCalledWith({ type: "updateHistoryEntry", key: "pommes", label: "Poires" });
-      });
-
-      it("le renvoi est lui aussi contrôlé, et une confirmation retire l'alerte", async () => {
-        const kiwi = makeHistory({ key: "kiwi", label: "Kiwi" });
-        const { conn } = await rename("Poires", [makeHistory({ key: "pommes", label: "Pommes" }), kiwi]);
-        vi.advanceTimersByTime(3000);
-        (alertEl()!.querySelector("button") as HTMLButtonElement).click();
-        vi.advanceTimersByTime(3000);
-        expect(alertEl()).not.toBeNull();
-        conn.emitState(sampleState({ history: [makeHistory({ key: "pommes", label: "Pommes" }), kiwi] }));
-        expect(alertEl()).not.toBeNull();
-        conn.emitState(sampleState({ history: [makeHistory({ key: "poires", label: "Poires" }), kiwi] }));
-        expect(alertEl()).toBeNull();
-      });
-
-      it("un second renommage de la même ligne périme le contrôle du premier", async () => {
-        const { nameEl } = await rename("Poires");
-        vi.advanceTimersByTime(1000);
-        nameEl.click();
-        findStartEdit(nameEl).opts.onCommit("Abricots");
-        vi.advanceTimersByTime(2500); // le contrôle du premier tombe : périmé
-        expect(alertEl()).toBeNull();
-        vi.advanceTimersByTime(1000);
-        expect(alertEl()!.querySelector("span")!.textContent).toBe("« Abricots » n'a pas été enregistré comme nom de la suggestion.");
-      });
-
-      it("quitter la vue annule le contrôle en attente", async () => {
-        await rename("Poires");
-        cleanup!();
-        vi.advanceTimersByTime(5000);
-        expect(alertEl()).toBeNull();
-      });
-    });
-
     it("changer la catégorie d'une suggestion envoie updateHistoryEntry", async () => {
       const conn = await mount(sampleState({ categories: [makeCategory({ id: "c1" })], history: [makeHistory({ key: "pommes" })] }));
       root.querySelector('[data-action="manage-suggestions"]')?.dispatchEvent(new Event("click"));
@@ -2113,6 +1936,20 @@ describe("mountListView", () => {
   });
 
   describe("erreurs de connexion", () => {
+    it("une donnée non enregistrée s'affiche en alerte avec « Renvoyer », retirée au nettoyage", async () => {
+      const conn = await mount();
+      const retry = vi.fn();
+      conn.emitUnconfirmed({ key: "renameList", label: "Le nom de la liste n'a pas été enregistré.", retry });
+      const alert = document.querySelector(".unconfirmed-alerts p")!;
+      expect(alert.getAttribute("role")).toBe("alert");
+      (alert.querySelector("button") as HTMLButtonElement).click();
+      expect(retry).toHaveBeenCalledTimes(1);
+      conn.emitConfirmed("renameList");
+      expect(document.querySelector(".unconfirmed-alerts p")).toBeNull();
+      cleanup();
+      expect(document.querySelector(".unconfirmed-alerts")).toBeNull();
+    });
+
     it("une erreur reçue du serveur s'affiche en toast", async () => {
       const conn = await mount();
       conn.emitError("Boom");

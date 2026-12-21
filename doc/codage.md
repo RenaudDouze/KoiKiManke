@@ -8,7 +8,7 @@ Le détail de la philosophie de test et de la CI est dans `CLAUDE.md` ; ce fichi
 - Ajouter un test à côté du fichier modifié ; couverture et mutation restent à 100 %.
 - Garder la logique dans des fonctions pures, la coque (DOM, réseau, stockage) la plus fine possible.
 - Un nouveau module s'ajoute aux `targets` de `stryker.config.mjs`.
-- Le serveur est garant de la donnée (DATA-01…03 du guide) : le client n'anticipe ni ne recalcule rien ; après un envoi, il contrôle l'état reçu, prévient l'utilisateur et lui permet de renvoyer (`expectPriority` et `expectRename` dans `src/views/list.ts`, alerte commune `showSyncAlert`).
+- Le serveur est garant de la donnée (DATA-01…03 du guide) : le client n'anticipe ni ne recalcule rien ; après un envoi, il contrôle l'état reçu, prévient l'utilisateur et lui permet de renvoyer (tout message d'écriture a son attente dans `src/lib/expectation.ts`, suivie par `ListConnection` dans `src/lib/ws.ts` ; l'alerte « Renvoyer » vient de `src/components/unconfirmedAlerts.ts`).
 
 ## À éviter
 

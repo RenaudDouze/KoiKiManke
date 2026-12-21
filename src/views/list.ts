@@ -1,6 +1,8 @@
 import type { Category, HistoryEntry, Item, ListState, Priority } from "../../shared/types";
 import { parseFreeText } from "../../shared/quantity";
 import { ListConnection } from "../lib/ws";
+import { PRIORITY_LABELS, priorityOf } from "../lib/expectation";
+import { unconfirmedAlerts } from "../components/unconfirmedAlerts";
 import { fetchListState, photoUrl, uploadItemPhoto } from "../lib/http";
 import { isAllowedPhotoType, MAX_PHOTO_BYTES } from "../../shared/photo";
 import { cacheListState, getCachedListState, touchRecentList } from "../lib/storage";
@@ -46,19 +48,10 @@ const CATEGORY_COLOR_HUES: readonly { hue: number; name: string }[] = [
   { hue: 330, name: "Rose" },
 ];
 
-// Item sans priority explicite (créé avant l'introduction du champ) :
-// traité comme Normale, pour ne rien changer à l'ordre existant.
-const PRIORITY_LABELS = ["Basse", "Normale", "Haute"] as const;
 // Une forme différente par niveau (voir icons.ts), pas seulement une couleur
 // de fond comme avant : plus lisible d'un coup d'œil et ne dépend pas de la
 // perception des couleurs pour distinguer les trois niveaux.
 const PRIORITY_ICONS = [icons.priorityLow, icons.priorityNormal, icons.priorityHigh] as const;
-// Ne fait pas confiance à item.priority au-delà de sa forme réelle : le
-// serveur le valide désormais (voir worker/reducer.ts), mais data-priority
-// n'est pas échappé à l'affichage ci-dessous (c'est un simple entier), donc
-// une valeur déjà persistée avant ce contrôle (ou tout autre bug futur) ne
-// doit jamais s'y retrouver telle quelle.
-const priorityOf = (item: Item): Priority => (item.priority === 0 || item.priority === 2 ? item.priority : 1);
 const cyclePriority = (p: Priority): Priority => (((p + 1) % 3) as Priority);
 
 function colorPaletteHtml(category: Category): string {
@@ -78,7 +71,6 @@ export function mountListView(
   importParam: string | null = null,
 ): () => void {
   let state: ListState | null = getCachedListState(code);
-  let disposed = false;
   // Seul l'état « aucune liste disponible » (state nul) affiche l'écran de
   // chargement ou d'erreur (voir render()) : les valeurs initiales de ces deux
   // drapeaux n'ont d'effet que dans ce cas.
@@ -162,90 +154,9 @@ export function mountListView(
     el.querySelector("button")!.addEventListener("click", undoLast);
   }
 
-  /** DATA-03 : le serveur est garant de la priorité. Après l'envoi, on
-   * contrôle que l'état reçu porte bien la priorité demandée ; s'il ne l'a
-   * pas après SYNC_CHECK_MS (l'état d'un autre appareil peut arriver avant le
-   * nôtre), on prévient l'utilisateur et on lui permet de renvoyer. Seule la
-   * dernière demande pour un article compte. */
-  const SYNC_CHECK_MS = 3000;
-  const intendedPriority = new Map<string, Priority>();
-
-  function expectPriority(itemId: string, priority: Priority): void {
-    intendedPriority.set(itemId, priority);
-    conn.send({ type: "updateItem", id: itemId, priority });
-    setTimeout(() => {
-      if (disposed || intendedPriority.get(itemId) !== priority) return;
-      const item = state!.items.find((i) => i.id === itemId);
-      if (item && priorityOf(item) !== priority) {
-        showSyncAlert(
-          `« ${item.name} » n'a pas pris la priorité « ${PRIORITY_LABELS[priority]} ».`,
-          (next) => {
-            const current = next.items.find((i) => i.id === itemId);
-            return !!current && priorityOf(current) === priority;
-          },
-          () => expectPriority(itemId, priority),
-        );
-      }
-    }, SYNC_CHECK_MS);
-  }
-
-  // L'alerte affichée (une seule à la fois) et ce qui la lève : un état du
-  // serveur qui porte la valeur attendue.
-  let syncAlertConfirmed: ((next: ListState) => boolean) | null = null;
-
-  function showSyncAlert(message: string, confirmed: (next: ListState) => boolean, retry: () => void): void {
-    document.getElementById("sync-alert")?.remove();
-    const el = document.createElement("div");
-    el.id = "sync-alert";
-    el.className = "undo-toast";
-    el.setAttribute("role", "alert");
-    const text = document.createElement("span");
-    text.textContent = message;
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = "Renvoyer";
-    button.addEventListener("click", () => {
-      el.remove();
-      retry();
-    });
-    el.append(text, button);
-    document.body.appendChild(el);
-    syncAlertConfirmed = confirmed;
-  }
-
-  /** L'alerte affichée tombe dès qu'un état porte la valeur attendue. */
-  function dismissSyncAlertIfConfirmed(next: ListState): void {
-    const alert = document.getElementById("sync-alert");
-    if (alert && syncAlertConfirmed!(next)) alert.remove();
-  }
-
-  /** DATA-03 pour le renommage d'une suggestion : le serveur est garant de la
-   * clé. On contrôle qu'une suggestion porte bien la nouvelle clé (renommée,
-   * ou fusionnée dans l'existante). Un renommage plus récent de la même ligne
-   * périme le contrôle du précédent. */
-  const pendingRenames = new Set<string>();
-
-  function expectRename(oldKey: string, label: string): void {
-    const newKey = historyKey(label);
-    pendingRenames.delete(oldKey);
-    pendingRenames.add(newKey);
-    conn.send({ type: "updateHistoryEntry", key: oldKey, label });
-    setTimeout(() => {
-      if (disposed || !pendingRenames.has(newKey)) return;
-      if (!state!.history.some((h) => h.key === newKey)) {
-        showSyncAlert(
-          `« ${label} » n'a pas été enregistré comme nom de la suggestion.`,
-          (next) => next.history.some((h) => h.key === newKey),
-          () => expectRename(oldKey, label),
-        );
-      }
-    }, SYNC_CHECK_MS);
-  }
-
   function onStateUpdate(next: ListState) {
     const previous = state;
     state = next;
-    dismissSyncAlertIfConfirmed(next);
     notFound = false;
     cacheListState(next);
     touchRecentList(next.code, next.name);
@@ -273,6 +184,8 @@ export function mountListView(
   conn.onPresence((names) => renderPresence(names));
   conn.onConnectionChange(updateConnDot);
   conn.onError((message) => showToast(message));
+  const alerts = unconfirmedAlerts(conn);
+  document.body.appendChild(alerts);
 
   // Lien/QR compact (voir src/lib/compactShare.ts, src/main.ts) : réutilise
   // le même choix fusion/remplacement qu'un import de fichier JSON
@@ -836,7 +749,7 @@ export function mountListView(
                 return;
               }
               const oldKey = el.dataset.key!;
-              expectRename(oldKey, value);
+              conn.send({ type: "updateHistoryEntry", key: oldKey, label: value });
               // Retag this row's data-key immediately, without waiting for the
               // round trip: a rename changes the entry's dedupe key (see
               // historyKey/updateHistoryEntry in worker/reducer.ts), so an
@@ -1177,8 +1090,8 @@ export function mountListView(
         const next = cyclePriority(priorityOf(item));
         // Aucun état anticipé : le badge change quand le serveur renvoie
         // l'état (DATA-01) ; on contrôle ensuite qu'il a retenu la priorité
-        // demandée (DATA-03, voir expectPriority).
-        expectPriority(item.id, next);
+        // demandée (DATA-03, voir src/lib/expectation.ts).
+        conn.send({ type: "updateItem", id: item.id, priority: next });
       });
     });
 
@@ -1460,8 +1373,7 @@ export function mountListView(
   }
 
   return () => {
-    disposed = true;
-    document.getElementById("sync-alert")?.remove();
+    alerts.remove();
     conn.disconnect();
     disposeInteractions();
     disposeKeyboardInset();

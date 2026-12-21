@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ListConnection } from "./ws";
-import type { ClientMessage } from "../../shared/types";
+import { CONFIRM_MS, ListConnection } from "./ws";
+import type { ClientMessage, Item, ListState } from "../../shared/types";
 
 type Listener = (event?: { data?: string }) => void;
 
@@ -294,5 +294,200 @@ describe("ListConnection", () => {
     conn.send(msg);
 
     expect(latest().sent).toEqual([]);
+  });
+});
+
+describe("contrôle de la donnée enregistrée (DATA-03)", () => {
+  const item = (over: Partial<Item> = {}): Item => ({ id: "i1", name: "Pâtes", quantity: "", categoryId: null, checked: false, order: 0, createdAt: 0, updatedAt: 0, ...over });
+  const state = (over: Partial<ListState> = {}): ListState => ({ code: "ABCDEF", name: "Courses", items: [], categories: [], history: [], createdAt: 0, updatedAt: 0, ...over });
+  const ADD: ClientMessage = { type: "addItem", id: "i1", rawText: "Pâtes", categoryId: null };
+  const emit = (s: ListState) => latest().message({ type: "state", state: s });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    FakeWebSocket.instances = [];
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  function watched() {
+    const conn = new ListConnection("ABCDEF", "Toi");
+    const unconfirmed = vi.fn();
+    const confirmed = vi.fn();
+    conn.onUnconfirmed(unconfirmed);
+    conn.onConfirmed(confirmed);
+    conn.connect();
+    latest().open();
+    return { conn, unconfirmed, confirmed };
+  }
+
+  it("un état qui porte la donnée avant le délai ne déclenche rien", () => {
+    const { conn, unconfirmed, confirmed } = watched();
+    conn.send(ADD);
+    emit(state({ items: [item()] }));
+    vi.advanceTimersByTime(CONFIRM_MS * 2);
+    expect(unconfirmed).not.toHaveBeenCalled();
+    expect(confirmed).not.toHaveBeenCalled();
+  });
+
+  it("sans la donnée après le délai, prévient avec le libellé et de quoi renvoyer", () => {
+    const { conn, unconfirmed } = watched();
+    conn.send(ADD);
+    emit(state());
+    vi.advanceTimersByTime(CONFIRM_MS - 1);
+    expect(unconfirmed).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(unconfirmed).toHaveBeenCalledExactlyOnceWith({ key: "addItem:i1", label: "L'article « Pâtes » n'a pas été ajouté.", retry: expect.any(Function) });
+  });
+
+  it("sans aucun état reçu, prévient aussi", () => {
+    const { conn, unconfirmed } = watched();
+    conn.send(ADD);
+    vi.advanceTimersByTime(CONFIRM_MS);
+    expect(unconfirmed).toHaveBeenCalledTimes(1);
+  });
+
+  it("un état qui arrive après l'alerte la fait tomber, une seule fois", () => {
+    const { conn, unconfirmed, confirmed } = watched();
+    conn.send(ADD);
+    vi.advanceTimersByTime(CONFIRM_MS);
+    expect(unconfirmed).toHaveBeenCalledTimes(1);
+    emit(state({ items: [item()] }));
+    expect(confirmed).toHaveBeenCalledExactlyOnceWith("addItem:i1");
+    emit(state({ items: [item()] }));
+    expect(confirmed).toHaveBeenCalledTimes(1);
+  });
+
+  it("« renvoyer » repart avec le même message, de nouveau suivi, et retire l'alerte", () => {
+    const { conn, unconfirmed, confirmed } = watched();
+    conn.send(ADD);
+    vi.advanceTimersByTime(CONFIRM_MS);
+    latest().sent.length = 0;
+    unconfirmed.mock.calls[0][0].retry();
+    expect(latest().sent).toEqual([JSON.stringify(ADD)]);
+    expect(confirmed).toHaveBeenCalledExactlyOnceWith("addItem:i1");
+    vi.advanceTimersByTime(CONFIRM_MS);
+    expect(unconfirmed).toHaveBeenCalledTimes(2);
+  });
+
+  it("une demande plus récente de même clé remplace la précédente", () => {
+    const { conn, unconfirmed } = watched();
+    conn.send({ type: "renameList", name: "A" });
+    vi.advanceTimersByTime(CONFIRM_MS - 100);
+    conn.send({ type: "renameList", name: "B" });
+    vi.advanceTimersByTime(100);
+    expect(unconfirmed).not.toHaveBeenCalled();
+    emit(state({ name: "B" }));
+    vi.advanceTimersByTime(CONFIRM_MS);
+    expect(unconfirmed).not.toHaveBeenCalled();
+  });
+
+  it("remplacer une demande déjà signalée retire son alerte", () => {
+    const { conn, confirmed } = watched();
+    conn.send(ADD);
+    vi.advanceTimersByTime(CONFIRM_MS);
+    conn.send(ADD);
+    expect(confirmed).toHaveBeenCalledExactlyOnceWith("addItem:i1");
+  });
+
+  it("des demandes de clés différentes sont suivies chacune", () => {
+    const { conn, unconfirmed } = watched();
+    conn.send(ADD);
+    conn.send({ type: "renameList", name: "Semaine" });
+    emit(state({ items: [item()] }));
+    vi.advanceTimersByTime(CONFIRM_MS);
+    expect(unconfirmed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: "renameList" }));
+  });
+
+  it("une erreur du serveur met fin au suivi : son message suffit", () => {
+    const { conn, unconfirmed, confirmed } = watched();
+    conn.send(ADD);
+    latest().message({ type: "error", message: "Boom" });
+    vi.advanceTimersByTime(CONFIRM_MS * 2);
+    expect(unconfirmed).not.toHaveBeenCalled();
+    expect(confirmed).not.toHaveBeenCalled();
+  });
+
+  it("une erreur retire aussi une alerte déjà affichée", () => {
+    const { conn, confirmed } = watched();
+    conn.send(ADD);
+    vi.advanceTimersByTime(CONFIRM_MS);
+    latest().message({ type: "error", message: "Boom" });
+    expect(confirmed).toHaveBeenCalledExactlyOnceWith("addItem:i1");
+  });
+
+  it("hors ligne, le délai ne court qu'une fois le message parti", () => {
+    const conn = new ListConnection("ABCDEF", "Toi");
+    const unconfirmed = vi.fn();
+    conn.onUnconfirmed(unconfirmed);
+    conn.send(ADD);
+    conn.connect();
+    vi.advanceTimersByTime(CONFIRM_MS * 3);
+    expect(unconfirmed).not.toHaveBeenCalled();
+    latest().open();
+    vi.advanceTimersByTime(CONFIRM_MS - 1);
+    expect(unconfirmed).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(unconfirmed).toHaveBeenCalledTimes(1);
+  });
+
+  it("hors ligne, deux demandes de même clé : seule la plus récente est suivie", () => {
+    const conn = new ListConnection("ABCDEF", "Toi");
+    const unconfirmed = vi.fn();
+    conn.onUnconfirmed(unconfirmed);
+    conn.send({ type: "renameList", name: "A" });
+    conn.send({ type: "renameList", name: "B" });
+    conn.connect();
+    latest().open();
+    expect(latest().sent).toHaveLength(2);
+    vi.advanceTimersByTime(CONFIRM_MS);
+    expect(unconfirmed).toHaveBeenCalledTimes(1);
+  });
+
+  it("un message sans attente (sync) n'est pas suivi", () => {
+    const { conn, unconfirmed } = watched();
+    conn.send({ type: "sync" });
+    vi.advanceTimersByTime(CONFIRM_MS * 2);
+    expect(unconfirmed).not.toHaveBeenCalled();
+  });
+
+  it("une donnée déjà portée par le dernier état est reconnue au délai", () => {
+    const { conn, unconfirmed, confirmed } = watched();
+    emit(state({ items: [item()] }));
+    conn.send(ADD);
+    vi.advanceTimersByTime(CONFIRM_MS * 2);
+    expect(unconfirmed).not.toHaveBeenCalled();
+    expect(confirmed).not.toHaveBeenCalled();
+  });
+
+  it("se déconnecter annule les contrôles en attente et retire les alertes", () => {
+    const { conn, unconfirmed, confirmed } = watched();
+    conn.send(ADD);
+    conn.send({ type: "renameList", name: "X" });
+    vi.advanceTimersByTime(CONFIRM_MS);
+    expect(unconfirmed).toHaveBeenCalledTimes(2);
+    conn.send({ type: "deleteItem", id: "i1" });
+    conn.disconnect();
+    expect(confirmed).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(CONFIRM_MS * 2);
+    expect(unconfirmed).toHaveBeenCalledTimes(2);
+  });
+
+  it("on peut se désabonner", () => {
+    const conn = new ListConnection("ABCDEF", "Toi");
+    const a = vi.fn();
+    const b = vi.fn();
+    conn.onUnconfirmed(a)();
+    conn.onConfirmed(b)();
+    conn.connect();
+    latest().open();
+    conn.send(ADD);
+    vi.advanceTimersByTime(CONFIRM_MS);
+    emit(state({ items: [item()] }));
+    expect(a).not.toHaveBeenCalled();
+    expect(b).not.toHaveBeenCalled();
   });
 });

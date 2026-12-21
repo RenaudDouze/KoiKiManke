@@ -1302,6 +1302,41 @@ button:focus-visible {
   text-align: center;
 }
 
+/* DATA-03 : au-dessus du toast d'annulation, pour que les deux restent lisibles ensemble. */
+.unconfirmed-alerts {
+  position: fixed;
+  bottom: calc(5rem + var(--keyboard-inset, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  z-index: 101;
+  max-width: 90vw;
+}
+
+.unconfirmed-alerts p {
+  margin: 0;
+  background: var(--text);
+  color: var(--bg);
+  padding: 0.6em 0.6em 0.6em 1.1em;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 0.8em;
+}
+
+.unconfirmed-alerts button {
+  flex-shrink: 0;
+  background: none;
+  border: 1px solid color-mix(in srgb, var(--bg) 40%, transparent);
+  color: inherit;
+  border-radius: 8px;
+  padding: 0.4em 0.8em;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .undo-toast {
   position: fixed;
   /* Voir le commentaire sur .toast ci-dessus. */
